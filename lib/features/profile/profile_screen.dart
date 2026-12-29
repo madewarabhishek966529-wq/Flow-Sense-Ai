@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/utils/validators.dart';
 import '../../widgets/glass_card.dart';
 import '../../repositories/auth_repository.dart';
 
@@ -11,7 +12,10 @@ class ProfileScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final auth = ref.watch(authServiceProvider);
+    final firestore = ref.watch(firestoreServiceProvider);
     final user = auth.currentUser;
+    final ownedProjects = firestore.projects;
+    final totalScreens = ownedProjects.fold<int>(0, (sum, p) => sum + p.screenCount);
 
     return Scaffold(
       appBar: AppBar(
@@ -37,7 +41,7 @@ class ProfileScreen extends ConsumerWidget {
                     radius: 36,
                     backgroundColor: AppColors.primaryCyan,
                     child: Text(
-                      user?.displayName.substring(0, 1).toUpperCase() ?? 'U',
+                      Validators.safeInitial(user?.displayName),
                       style: const TextStyle(fontSize: 28, fontWeight: FontWeight.bold, color: Colors.black),
                     ),
                   ),
@@ -75,10 +79,10 @@ class ProfileScreen extends ConsumerWidget {
                 Expanded(
                   child: GlassCard(
                     child: Column(
-                      children: const [
-                        Text('14', style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
-                        SizedBox(height: 4),
-                        Text('Projects Audited', style: TextStyle(fontSize: 12, color: Colors.grey)),
+                      children: [
+                        Text('${ownedProjects.length}', style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
+                        const SizedBox(height: 4),
+                        const Text('Projects Audited', style: TextStyle(fontSize: 12, color: Colors.grey), textAlign: TextAlign.center),
                       ],
                     ),
                   ),
@@ -87,10 +91,10 @@ class ProfileScreen extends ConsumerWidget {
                 Expanded(
                   child: GlassCard(
                     child: Column(
-                      children: const [
-                        Text('48', style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
-                        SizedBox(height: 4),
-                        Text('Screens Analyzed', style: TextStyle(fontSize: 12, color: Colors.grey)),
+                      children: [
+                        Text('$totalScreens', style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
+                        const SizedBox(height: 4),
+                        const Text('Screens Analyzed', style: TextStyle(fontSize: 12, color: Colors.grey), textAlign: TextAlign.center),
                       ],
                     ),
                   ),
@@ -145,12 +149,14 @@ class SettingsScreen extends ConsumerStatefulWidget {
 }
 
 class _SettingsScreenState extends ConsumerState<SettingsScreen> {
-  bool _darkMode = true;
   double _aiConfidence = 85.0;
   bool _autoReconstructFlows = true;
 
   @override
   Widget build(BuildContext context) {
+    final themeMode = ref.watch(themeModeProvider);
+    final isDarkMode = themeMode == ThemeMode.dark;
+
     return Scaffold(
       appBar: AppBar(title: const Text('Settings & Configuration')),
       body: ListView(
@@ -165,9 +171,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 SwitchListTile(
                   title: const Text('Dark Mode (Glassmorphism UI)'),
                   subtitle: const Text('Enable premium dark neon aesthetic'),
-                  value: _darkMode,
+                  value: isDarkMode,
                   activeTrackColor: AppColors.primaryCyan,
-                  onChanged: (val) => setState(() => _darkMode = val),
+                  onChanged: (val) {
+                    ref.read(themeModeProvider.notifier).state =
+                        val ? ThemeMode.dark : ThemeMode.light;
+                  },
                 ),
               ],
             ),
@@ -200,13 +209,19 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           const SizedBox(height: 16),
           GlassCard(
             child: ListTile(
-              leading: const Icon(Icons.cloud_done, color: AppColors.successGreen),
-              title: const Text('Firebase Connection Status'),
-              subtitle: const Text('Offline persistent hybrid sync enabled'),
+              leading: const Icon(Icons.storage_outlined, color: AppColors.primaryCyan),
+              title: const Text('Data & Engine Mode'),
+              subtitle: const Text('Local in-memory prototype (data resets on app restart)'),
               trailing: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                decoration: BoxDecoration(color: AppColors.successGreen.withAlpha(40), borderRadius: BorderRadius.circular(6)),
-                child: const Text('ONLINE', style: TextStyle(color: AppColors.successGreen, fontSize: 10, fontWeight: FontWeight.bold)),
+                decoration: BoxDecoration(
+                  color: AppColors.primaryCyan.withAlpha(40),
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: const Text(
+                  'LOCAL',
+                  style: TextStyle(color: AppColors.primaryCyan, fontSize: 10, fontWeight: FontWeight.bold),
+                ),
               ),
             ),
           ),

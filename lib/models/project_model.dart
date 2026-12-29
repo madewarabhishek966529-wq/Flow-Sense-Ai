@@ -1,5 +1,6 @@
 class ProjectModel {
   final String id;
+  final String ownerId;
   final String name;
   final String description;
   final String platformType; // Android, iOS, Web, Desktop
@@ -11,6 +12,7 @@ class ProjectModel {
 
   ProjectModel({
     required this.id,
+    this.ownerId = 'usr_demo_101',
     required this.name,
     required this.description,
     required this.platformType,
@@ -25,6 +27,7 @@ class ProjectModel {
   Map<String, dynamic> toMap() {
     return {
       'id': id,
+      'ownerId': ownerId,
       'name': name,
       'description': description,
       'platformType': platformType,
@@ -39,6 +42,7 @@ class ProjectModel {
   factory ProjectModel.fromMap(Map<String, dynamic> map) {
     return ProjectModel(
       id: map['id'] ?? '',
+      ownerId: map['ownerId'] ?? 'usr_demo_101',
       name: map['name'] ?? '',
       description: map['description'] ?? '',
       platformType: map['platformType'] ?? 'Android',
@@ -56,6 +60,7 @@ class ProjectModel {
 
   ProjectModel copyWith({
     String? id,
+    String? ownerId,
     String? name,
     String? description,
     String? platformType,
@@ -67,6 +72,7 @@ class ProjectModel {
   }) {
     return ProjectModel(
       id: id ?? this.id,
+      ownerId: ownerId ?? this.ownerId,
       name: name ?? this.name,
       description: description ?? this.description,
       platformType: platformType ?? this.platformType,

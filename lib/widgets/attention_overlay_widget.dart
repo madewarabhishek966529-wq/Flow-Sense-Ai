@@ -23,18 +23,21 @@ class HeatmapOverlayPainter extends CustomPainter {
       final radius = spot.radius;
 
       List<Color> colors;
+      List<double> stops;
       if (heatmapMode == 'Tap') {
         colors = [
           AppColors.primaryCyan.withAlpha((spot.intensity * 255).toInt()),
           AppColors.primaryBlue.withAlpha((spot.intensity * 180).toInt()),
           Colors.transparent,
         ];
+        stops = const [0.0, 0.6, 1.0];
       } else if (heatmapMode == 'Ignored') {
         colors = [
           AppColors.errorRed.withAlpha((spot.intensity * 230).toInt()),
           AppColors.warningOrange.withAlpha((spot.intensity * 140).toInt()),
           Colors.transparent,
         ];
+        stops = const [0.0, 0.6, 1.0];
       } else {
         // Attention (Default Heatmap)
         colors = [
@@ -43,6 +46,7 @@ class HeatmapOverlayPainter extends CustomPainter {
           AppColors.successGreen.withAlpha((spot.intensity * 120).toInt()),
           Colors.transparent,
         ];
+        stops = const [0.0, 0.4, 0.75, 1.0];
       }
 
       final paint = Paint()
@@ -50,7 +54,7 @@ class HeatmapOverlayPainter extends CustomPainter {
           center,
           radius,
           colors,
-          [0.0, 0.4, 0.75, 1.0],
+          stops,
         )
         ..blendMode = BlendMode.srcOver;
 

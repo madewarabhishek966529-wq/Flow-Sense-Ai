@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../core/theme/app_theme.dart';
+import '../../widgets/empty_and_skeleton.dart';
 import '../../widgets/glass_card.dart';
 import '../../widgets/score_gauge.dart';
 import '../../repositories/auth_repository.dart';
@@ -9,14 +10,29 @@ import '../../repositories/auth_repository.dart';
 class DashboardScreen extends ConsumerWidget {
   const DashboardScreen({super.key});
 
+  static const int _recentLimit = 5;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final firestore = ref.watch(firestoreServiceProvider);
     final projects = firestore.projects;
+    final recentProjects = projects.take(_recentLimit).toList();
 
-    double avgScore = projects.isNotEmpty
+    final double avgScore = projects.isNotEmpty
         ? projects.fold(0.0, (sum, p) => sum + p.overallUxScore) / projects.length
-        : 84.5;
+        : 0.0;
+
+    final int totalFrictions = projects.fold<int>(0, (sum, p) {
+      final a = firestore.getAnalysisForProject(p.id);
+      return sum + (a?.frictionPoints.length ?? 0);
+    });
+
+    final primaryProject = firestore.activeProject;
+    final primaryAnalysis =
+        primaryProject != null ? firestore.getAnalysisForProject(primaryProject.id) : null;
+    final topFriction = (primaryAnalysis != null && primaryAnalysis.frictionPoints.isNotEmpty)
+        ? primaryAnalysis.frictionPoints.first
+        : null;
 
     return Scaffold(
       appBar: AppBar(
@@ -31,7 +47,13 @@ class DashboardScreen extends ConsumerWidget {
               child: const Icon(Icons.alt_route, color: AppColors.primaryCyan, size: 22),
             ),
             const SizedBox(width: 10),
-            const Text('FlowSense AI Dashboard', style: TextStyle(fontWeight: FontWeight.bold)),
+            const Expanded(
+              child: Text(
+                'FlowSense AI Dashboard',
+                style: TextStyle(fontWeight: FontWeight.bold),
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
           ],
         ),
         actions: [
@@ -48,29 +70,29 @@ class DashboardScreen extends ConsumerWidget {
           const SizedBox(width: 8),
         ],
       ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(20.0),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // Hero Welcome Banner
-            GlassCard(
-              padding: const EdgeInsets.all(24),
-              color: AppColors.primaryBlue.withAlpha(35),
-              border: Border.all(color: AppColors.primaryCyan.withAlpha(80), width: 1.5),
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  final isMobile = constraints.maxWidth < 600;
-                  return Flex(
-                    direction: isMobile ? Axis.vertical : Axis.horizontal,
-                    crossAxisAlignment: isMobile ? CrossAxisAlignment.center : CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
-                        flex: isMobile ? 0 : 1,
-                        child: Column(
+      body: CustomScrollView(
+        slivers: [
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
+            sliver: SliverToBoxAdapter(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // Hero Welcome Banner
+                  GlassCard(
+                    padding: const EdgeInsets.all(24),
+                    color: AppColors.primaryBlue.withAlpha(35),
+                    border: Border.all(color: AppColors.primaryCyan.withAlpha(80), width: 1.5),
+                    child: LayoutBuilder(
+                      builder: (context, constraints) {
+                        final isMobile = constraints.maxWidth < 600;
+                        final heroCopy = Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Row(
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 6,
+                              crossAxisAlignment: WrapCrossAlignment.center,
                               children: [
                                 Container(
                                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
@@ -83,7 +105,6 @@ class DashboardScreen extends ConsumerWidget {
                                     style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.black),
                                   ),
                                 ),
-                                const SizedBox(width: 8),
                                 const Text(
                                   'v2.4 Heuristic Model',
                                   style: TextStyle(fontSize: 11, color: Colors.grey),
@@ -120,127 +141,154 @@ class DashboardScreen extends ConsumerWidget {
                                   label: const Text('Upload Screenshots'),
                                 ),
                                 OutlinedButton.icon(
-                                  onPressed: () => context.push('/flow-builder/proj_1'),
+                                  onPressed: () {
+                                    if (primaryProject != null) {
+                                      context.push('/flow-builder/${primaryProject.id}');
+                                    } else {
+                                      context.push('/projects/new');
+                                    }
+                                  },
                                   icon: const Icon(Icons.account_tree_outlined),
                                   label: const Text('Flow Builder Canvas'),
                                 ),
                               ],
                             ),
                           ],
+                        );
+
+                        final gauge = ScoreGauge(
+                          score: avgScore,
+                          size: 110,
+                          label: 'AVG UX SCORE',
+                        );
+
+                        if (isMobile) {
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              heroCopy,
+                              const SizedBox(height: 20),
+                              Center(child: gauge),
+                            ],
+                          );
+                        }
+
+                        return Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(child: heroCopy),
+                            const SizedBox(width: 16),
+                            gauge,
+                          ],
+                        );
+                      },
+                    ),
+                  ),
+                  const SizedBox(height: 24),
+
+                  // Top Metrics Grid (Responsive)
+                  LayoutBuilder(
+                    builder: (context, constraints) {
+                      final isCompact = constraints.maxWidth < 600;
+                      final tiles = [
+                        _buildMetricTile(
+                          icon: Icons.folder_special_outlined,
+                          color: AppColors.primaryBlue,
+                          value: '${projects.length}',
+                          label: 'Active Projects',
+                        ),
+                        _buildMetricTile(
+                          icon: Icons.warning_amber_rounded,
+                          color: AppColors.warningOrange,
+                          value: '$totalFrictions',
+                          label: 'Friction Points',
+                        ),
+                        _buildMetricTile(
+                          icon: Icons.insights_outlined,
+                          color: AppColors.successGreen,
+                          value: projects.isEmpty ? '--' : '+24%',
+                          label: 'Est. Conversion Lift',
+                        ),
+                      ];
+
+                      if (isCompact) {
+                        return Column(
+                          children: [
+                            tiles[0],
+                            const SizedBox(height: 10),
+                            tiles[1],
+                            const SizedBox(height: 10),
+                            tiles[2],
+                          ],
+                        );
+                      }
+                      return Row(
+                        children: [
+                          Expanded(child: tiles[0]),
+                          const SizedBox(width: 14),
+                          Expanded(child: tiles[1]),
+                          const SizedBox(width: 14),
+                          Expanded(child: tiles[2]),
+                        ],
+                      );
+                    },
+                  ),
+                  const SizedBox(height: 28),
+
+                  // Recent Projects Header
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Expanded(
+                        child: Text(
+                          'Recent Projects & Analyses',
+                          style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                          overflow: TextOverflow.ellipsis,
                         ),
                       ),
-                      SizedBox(width: isMobile ? 0 : 16, height: isMobile ? 16 : 0),
-                      ScoreGauge(
-                        score: avgScore,
-                        size: 110,
-                        label: 'AVG UX SCORE',
+                      TextButton.icon(
+                        onPressed: () => context.go('/projects'),
+                        icon: const Icon(Icons.arrow_forward, size: 16),
+                        label: const Text('View All'),
                       ),
                     ],
-                  );
-                },
+                  ),
+                  const SizedBox(height: 12),
+                ],
               ),
             ),
-            const SizedBox(height: 24),
+          ),
 
-            // Top Metrics Grid (Responsive Wrap)
-            LayoutBuilder(
-              builder: (context, constraints) {
-                final isCompact = constraints.maxWidth < 600;
-                if (isCompact) {
-                  return Column(
-                    children: [
-                      _buildMetricTile(
-                        icon: Icons.folder_special_outlined,
-                        color: AppColors.primaryBlue,
-                        value: '${projects.length}',
-                        label: 'Active Projects',
-                      ),
-                      const SizedBox(height: 10),
-                      _buildMetricTile(
-                        icon: Icons.warning_amber_rounded,
-                        color: AppColors.warningOrange,
-                        value: '3',
-                        label: 'Friction Points',
-                      ),
-                      const SizedBox(height: 10),
-                      _buildMetricTile(
-                        icon: Icons.insights_outlined,
-                        color: AppColors.successGreen,
-                        value: '+24%',
-                        label: 'Est. Conversion Lift',
-                      ),
-                    ],
-                  );
-                }
-                return Row(
-                  children: [
-                    Expanded(
-                      child: _buildMetricTile(
-                        icon: Icons.folder_special_outlined,
-                        color: AppColors.primaryBlue,
-                        value: '${projects.length}',
-                        label: 'Active Projects',
-                      ),
-                    ),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: _buildMetricTile(
-                        icon: Icons.warning_amber_rounded,
-                        color: AppColors.warningOrange,
-                        value: '3',
-                        label: 'Friction Points',
-                      ),
-                    ),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: _buildMetricTile(
-                        icon: Icons.insights_outlined,
-                        color: AppColors.successGreen,
-                        value: '+24%',
-                        label: 'Est. Conversion Lift',
-                      ),
-                    ),
-                  ],
-                );
-              },
-            ),
-            const SizedBox(height: 28),
-
-            // Recent Projects Header
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                const Text(
-                  'Recent Projects & Analyses',
-                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+          // Lazy Sliver List for Recent Projects (capped to 5)
+          if (recentProjects.isEmpty)
+            SliverPadding(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              sliver: SliverToBoxAdapter(
+                child: GlassCard(
+                  child: EmptyStateView(
+                    icon: Icons.folder_open_outlined,
+                    title: 'No projects yet',
+                    description: 'Create your first UX flow project to upload screens and detect friction.',
+                    actionLabel: 'Create New Project',
+                    actionIcon: Icons.add,
+                    onAction: () => context.push('/projects/new'),
+                  ),
                 ),
-                TextButton.icon(
-                  onPressed: () => context.go('/projects'),
-                  icon: const Icon(Icons.arrow_forward, size: 16),
-                  label: const Text('View All'),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-
-            // Project Cards List
-            if (projects.isEmpty)
-              const GlassCard(
-                child: Padding(
-                  padding: EdgeInsets.all(24.0),
-                  child: Center(child: Text('No projects created yet. Click "New Project" to start.')),
-                ),
-              )
-            else
-              ListView.separated(
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                itemCount: projects.length,
-                separatorBuilder: (ctx, idx) => const SizedBox(height: 12),
+              ),
+            )
+          else
+            SliverPadding(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              sliver: SliverList.separated(
+                itemCount: recentProjects.length,
+                separatorBuilder: (_, _) => const SizedBox(height: 12),
                 itemBuilder: (ctx, idx) {
-                  final proj = projects[idx];
+                  final proj = recentProjects[idx];
                   return GlassCard(
-                    onTap: () => context.push('/projects/${proj.id}'),
+                    onTap: () {
+                      firestore.selectProject(proj.id);
+                      context.push('/projects/${proj.id}');
+                    },
                     child: Row(
                       children: [
                         Container(
@@ -261,7 +309,7 @@ class DashboardScreen extends ConsumerWidget {
                             color: AppColors.primaryCyan,
                           ),
                         ),
-                        const SizedBox(width: 16),
+                        const SizedBox(width: 14),
                         Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
@@ -271,7 +319,7 @@ class DashboardScreen extends ConsumerWidget {
                                   Flexible(
                                     child: Text(
                                       proj.name,
-                                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
                                       overflow: TextOverflow.ellipsis,
                                     ),
                                   ),
@@ -291,7 +339,7 @@ class DashboardScreen extends ConsumerWidget {
                               ),
                               const SizedBox(height: 4),
                               Text(
-                                proj.description,
+                                proj.description.isEmpty ? 'No description' : proj.description,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(fontSize: 12, color: Colors.grey),
@@ -299,7 +347,7 @@ class DashboardScreen extends ConsumerWidget {
                             ],
                           ),
                         ),
-                        const SizedBox(width: 12),
+                        const SizedBox(width: 10),
                         Column(
                           crossAxisAlignment: CrossAxisAlignment.end,
                           children: [
@@ -314,56 +362,74 @@ class DashboardScreen extends ConsumerWidget {
                             const Text('UX Score', style: TextStyle(fontSize: 10, color: Colors.grey)),
                           ],
                         ),
-                        const SizedBox(width: 8),
+                        const SizedBox(width: 6),
                         const Icon(Icons.chevron_right, color: Colors.grey),
                       ],
                     ),
                   );
                 },
               ),
-            const SizedBox(height: 28),
+            ),
 
-            // Friction Highlights Card
-            GlassCard(
-              padding: const EdgeInsets.all(20),
-              color: AppColors.errorRed.withAlpha(15),
-              border: Border.all(color: AppColors.errorRed.withAlpha(60)),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
+          // Friction Highlights Card
+          if (topFriction != null && primaryProject != null)
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(20, 24, 20, 24),
+              sliver: SliverToBoxAdapter(
+                child: GlassCard(
+                  padding: const EdgeInsets.all(20),
+                  color: AppColors.errorRed.withAlpha(15),
+                  border: Border.all(color: AppColors.errorRed.withAlpha(60)),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Icon(Icons.warning_amber_rounded, color: AppColors.errorRed),
-                      const SizedBox(width: 8),
-                      const Expanded(
-                        child: Text(
-                          'Top Friction Item: 7-Click Checkout Journey',
-                          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
-                          overflow: TextOverflow.ellipsis,
-                        ),
+                      Wrap(
+                        spacing: 10,
+                        runSpacing: 8,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        alignment: WrapAlignment.spaceBetween,
+                        children: [
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(Icons.warning_amber_rounded, color: AppColors.errorRed),
+                              const SizedBox(width: 8),
+                              Flexible(
+                                child: Text(
+                                  'Top Friction: ${topFriction.title}',
+                                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            ],
+                          ),
+                          ElevatedButton(
+                            onPressed: () {
+                              firestore.selectProject(primaryProject.id);
+                              context.push('/analysis?projectId=${primaryProject.id}');
+                            },
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: AppColors.errorRed,
+                              foregroundColor: Colors.white,
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                            ),
+                            child: const Text('Inspect & Fix', style: TextStyle(fontSize: 12)),
+                          ),
+                        ],
                       ),
-                      const SizedBox(width: 8),
-                      ElevatedButton(
-                        onPressed: () => context.push('/analysis'),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: AppColors.errorRed,
-                          foregroundColor: Colors.white,
-                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                        ),
-                        child: const Text('Inspect & Fix', style: TextStyle(fontSize: 12)),
+                      const SizedBox(height: 8),
+                      Text(
+                        '${topFriction.problemDescription} Recommendation: ${topFriction.recommendation}',
+                        style: const TextStyle(fontSize: 12, color: Colors.white70),
                       ),
                     ],
                   ),
-                  const SizedBox(height: 8),
-                  const Text(
-                    'Users drop off by 35% between Shipping Address and Payment selection. Recommendation: Combine address and billing into a single interactive step.',
-                    style: TextStyle(fontSize: 12, color: Colors.white70),
-                  ),
-                ],
+                ),
               ),
-            ),
-          ],
-        ),
+            )
+          else
+            const SliverToBoxAdapter(child: SizedBox(height: 24)),
+        ],
       ),
     );
   }

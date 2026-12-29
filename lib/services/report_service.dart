@@ -2,6 +2,7 @@ import 'dart:typed_data';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
+import '../core/utils/validators.dart';
 import '../models/project_model.dart';
 import '../models/analysis_model.dart';
 
@@ -196,7 +197,12 @@ class ReportService {
     required ProjectModel project,
     required AnalysisModel analysis,
   }) async {
-    final pdfBytes = await generatePdfReport(project: project, analysis: analysis);
-    await Printing.sharePdf(bytes: pdfBytes, filename: '${project.name.replaceAll(' ', '_')}_UX_Report.pdf');
+    final pdfBytes = await generatePdfReport(project: project, analysis: analysis)
+        .timeout(const Duration(seconds: 20));
+    final safeName = Validators.sanitizeFileName(project.name);
+    await Printing.sharePdf(
+      bytes: pdfBytes,
+      filename: '${safeName}_UX_Report.pdf',
+    ).timeout(const Duration(seconds: 20));
   }
 }
