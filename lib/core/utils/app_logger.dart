@@ -18,20 +18,29 @@ class AppLogEntry {
 class AppLogger {
   static const int _maxEntries = 100;
   static final RegExp _sensitiveKeyPattern = RegExp(
-    r'(password|passwd|secret|token|cookie|authorization|api[_-]?key)',
+    r'(password|passwd|secret|token|cookie|authorization|api[_-]?key|email)',
     caseSensitive: false,
   );
   static final ListQueue<AppLogEntry> _buffer = ListQueue<AppLogEntry>();
+  static bool _diagnosticsOptIn = false;
+
+  static bool get diagnosticsEnabled => _diagnosticsOptIn;
+
+  static void setDiagnosticsEnabled(bool enabled) {
+    _diagnosticsOptIn = enabled;
+  }
 
   static List<AppLogEntry> get recentEntries => List.unmodifiable(_buffer);
 
   static void clear() => _buffer.clear();
 
   static void info(String event, [Map<String, Object?> context = const {}]) {
+    if (!_diagnosticsOptIn) return;
     _record('INFO', event, context);
   }
 
   static void warn(String event, [Map<String, Object?> context = const {}]) {
+    if (!_diagnosticsOptIn) return;
     _record('WARN', event, context);
   }
 

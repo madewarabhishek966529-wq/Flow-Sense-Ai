@@ -1,15 +1,19 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flowsense_ai/core/config/app_environment.dart';
 import 'package:flowsense_ai/core/utils/app_logger.dart';
 import 'package:flowsense_ai/features/heatmaps/heatmap_screen.dart';
 import 'package:flowsense_ai/features/profile/profile_screen.dart';
 import 'package:flowsense_ai/models/heatmap_model.dart';
 import 'package:flowsense_ai/repositories/auth_repository.dart';
+import 'package:flowsense_ai/services/firestore_service.dart';
 import 'package:flowsense_ai/widgets/attention_overlay_widget.dart';
 
 void main() {
-  group('P1 #25 Heatmap Gradient Crash Fix', () {
+  tearDown(() => AppEnvironment.setAutomatedTestMode(false));
+
+  group('P1 #25 Heatmap Painter & Real Screen Inspector', () {
     testWidgets('HeatmapOverlayPainter renders Attention, Tap, and Ignored without ArgumentError', (tester) async {
       final spots = [HotSpot(x: 0.5, y: 0.5, intensity: 0.9, radius: 40)];
 
@@ -32,45 +36,61 @@ void main() {
       }
     });
 
-    testWidgets('HeatmapScreen switches between all 3 modes cleanly', (tester) async {
+    testWidgets('HeatmapScreen switches inspector layers cleanly with zero synthetic hotspots', (tester) async {
+      AppEnvironment.setAutomatedTestMode(true);
+      final fs = FirestoreService()..seedTestFixtures(ownerId: 'usr_test_1');
+
       tester.view.physicalSize = const Size(1024, 900);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
 
       await tester.pumpWidget(
-        const ProviderScope(
-          child: MaterialApp(home: HeatmapScreen(projectId: 'proj_1')),
+        ProviderScope(
+          overrides: [firestoreServiceProvider.overrideWith((ref) => fs)],
+          child: const MaterialApp(home: HeatmapScreen(projectId: 'proj_1')),
         ),
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Tap Zones'));
+      expect(find.textContaining('Synthetic hotspots are disabled'), findsOneWidget);
+
+      await tester.tap(find.text('Density & Elements'));
       await tester.pumpAndSettle();
+      expect(find.textContaining('Heuristic Density:'), findsOneWidget);
       expect(tester.takeException(), isNull);
 
-      await tester.tap(find.text('Ignored Areas'));
+      await tester.tap(find.text('Telemetry Status'));
       await tester.pumpAndSettle();
+      expect(find.textContaining('Not Connected'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   });
 
   group('P1 #26 Structured Logger & Honest Settings', () {
-    test('AppLogger redacts secrets and caps ring buffer', () {
+    test('AppLogger redacts secrets/email and caps ring buffer', () {
       AppLogger.clear();
-      AppLogger.info('auth_attempt', {'password': 'secretValue', 'api_key': '1234', 'screen': 'login'});
+      AppLogger.setDiagnosticsEnabled(true);
+      AppLogger.info('auth_attempt', {
+        'password': 'secretValue',
+        'api_key': '1234',
+        'email': 'person@example.com',
+        'screen': 'login',
+      });
       expect(AppLogger.recentEntries.length, 1);
       final ctx = AppLogger.recentEntries.first.context;
       expect(ctx['password'], '[REDACTED]');
       expect(ctx['api_key'], '[REDACTED]');
+      expect(ctx['email'], '[REDACTED]');
       expect(ctx['screen'], 'login');
 
       for (int i = 0; i < 120; i++) {
         AppLogger.info('evt_$i');
       }
       expect(AppLogger.recentEntries.length, 100);
+      AppLogger.setDiagnosticsEnabled(false);
     });
 
-    testWidgets('SettingsScreen dark mode toggle updates themeModeProvider and shows local mode', (tester) async {
+    testWidgets('SettingsScreen dark mode toggle updates themeModeProvider and exposes backup & privacy controls', (tester) async {
       final container = ProviderContainer();
       addTearDown(container.dispose);
 
@@ -83,7 +103,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(container.read(themeModeProvider), ThemeMode.dark);
-      expect(find.text('LOCAL'), findsOneWidget);
+      expect(find.text('Backups & Rollback'), findsOneWidget);
       expect(find.text('Firebase Connection Status'), findsNothing);
 
       await tester.tap(find.byType(Switch).first);

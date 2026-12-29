@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 class Validators {
   static const int maxUploadBytes = 10 * 1024 * 1024; // 10 MB per screenshot
   static const int maxUploadBatchCount = 20;
@@ -67,6 +69,7 @@ class Validators {
   static String? validateUploadFile({
     required String name,
     required int sizeBytes,
+    Uint8List? bytes,
   }) {
     final trimmed = name.trim();
     if (trimmed.isEmpty || trimmed.contains('..') || trimmed.contains('/') || trimmed.contains('\\')) {
@@ -86,6 +89,39 @@ class Validators {
     if (sizeBytes > maxUploadBytes) {
       return 'File exceeds 10 MB limit: $name';
     }
+    if (bytes != null && !hasValidImageMagicBytes(bytes)) {
+      return 'File content is not a valid PNG, JPEG, or WebP image: $name';
+    }
     return null;
+  }
+
+  /// Verifies real image file signatures (PNG, JPEG, WebP) to block spoofed extensions.
+  static bool hasValidImageMagicBytes(Uint8List bytes) {
+    if (bytes.length < 12) return false;
+    // PNG: 89 50 4E 47 0D 0A 1A 0A
+    final isPng = bytes[0] == 0x89 &&
+        bytes[1] == 0x50 &&
+        bytes[2] == 0x4E &&
+        bytes[3] == 0x47 &&
+        bytes[4] == 0x0D &&
+        bytes[5] == 0x0A &&
+        bytes[6] == 0x1A &&
+        bytes[7] == 0x0A;
+    if (isPng) return true;
+
+    // JPEG: FF D8 FF
+    final isJpeg = bytes[0] == 0xFF && bytes[1] == 0xD8 && bytes[2] == 0xFF;
+    if (isJpeg) return true;
+
+    // WebP: "RIFF" .... "WEBP"
+    final isWebp = bytes[0] == 0x52 &&
+        bytes[1] == 0x49 &&
+        bytes[2] == 0x46 &&
+        bytes[3] == 0x46 &&
+        bytes[8] == 0x57 &&
+        bytes[9] == 0x45 &&
+        bytes[10] == 0x42 &&
+        bytes[11] == 0x50;
+    return isWebp;
   }
 }

@@ -26,6 +26,7 @@ class DashboardScreen extends ConsumerWidget {
       final a = firestore.getAnalysisForProject(p.id);
       return sum + (a?.frictionPoints.length ?? 0);
     });
+    final int totalScreens = projects.fold<int>(0, (sum, p) => sum + p.screenCount);
 
     final primaryProject = firestore.activeProject;
     final primaryAnalysis =
@@ -206,8 +207,8 @@ class DashboardScreen extends ConsumerWidget {
                         _buildMetricTile(
                           icon: Icons.insights_outlined,
                           color: AppColors.successGreen,
-                          value: projects.isEmpty ? '--' : '+24%',
-                          label: 'Est. Conversion Lift',
+                          value: '$totalScreens',
+                          label: 'Screens Analyzed',
                         ),
                       ];
 

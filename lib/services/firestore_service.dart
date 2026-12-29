@@ -1,10 +1,15 @@
+import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:uuid/uuid.dart';
+import '../core/config/app_environment.dart';
+import '../core/utils/app_logger.dart';
+import '../core/utils/crypto_utils.dart';
 import '../core/utils/validators.dart';
+import '../models/analysis_model.dart';
+import '../models/analysis_run_model.dart';
+import '../models/flow_model.dart';
 import '../models/project_model.dart';
 import '../models/screen_model.dart';
-import '../models/flow_model.dart';
-import '../models/analysis_model.dart';
 import 'ai_analysis_engine.dart';
 
 class ProjectSnapshot {
@@ -23,21 +28,50 @@ class ProjectSnapshot {
   });
 }
 
+class WorkspaceBackupRecord {
+  final String id;
+  final String ownerId;
+  final DateTime createdAt;
+  final String checksumSha256;
+  final String jsonPayload;
+  final int projectCount;
+
+  WorkspaceBackupRecord({
+    required this.id,
+    required this.ownerId,
+    required this.createdAt,
+    required this.checksumSha256,
+    required this.jsonPayload,
+    required this.projectCount,
+  });
+}
+
 class FirestoreService extends ChangeNotifier {
   static const _uuid = Uuid();
-  static const String _demoOwnerId = 'usr_demo_101';
+  static const int backupSchemaVersion = 1;
+  static const int _maxBackupsPerOwner = 5;
 
   final List<ProjectModel> _projects = [];
   final Map<String, List<ScreenModel>> _projectScreens = {};
   final Map<String, List<FlowEdgeModel>> _projectEdges = {};
   final Map<String, AnalysisModel> _projectAnalyses = {};
+  final List<AnalysisRunRecord> _analysisHistory = [];
   final Map<String, ProjectModel> _idempotentCreates = {};
+  final Map<String, List<WorkspaceBackupRecord>> _backupsByOwner = {};
 
-  String? _activeUserId = _demoOwnerId;
+  String? _activeUserId;
   String? _selectedProjectId;
 
   List<ProjectModel> get projects => List.unmodifiable(
         _projects.where((p) => _activeUserId != null && p.ownerId == _activeUserId),
+      );
+
+  List<AnalysisRunRecord> get analysisHistory => List.unmodifiable(
+        _analysisHistory.where((r) => _activeUserId != null && r.ownerId == _activeUserId),
+      );
+
+  List<WorkspaceBackupRecord> get backups => List.unmodifiable(
+        _activeUserId != null ? (_backupsByOwner[_activeUserId!] ?? const []) : const [],
       );
 
   String? get activeUserId => _activeUserId;
@@ -49,8 +83,161 @@ class FirestoreService extends ChangeNotifier {
     return owned.isNotEmpty ? owned.first : null;
   }
 
-  FirestoreService() {
-    _initSampleData();
+  /// Production starts completely clean with ZERO demo data.
+  FirestoreService();
+
+  /// Test-only fixture seeder; permanently banned outside automated tests.
+  void seedTestFixtures({required String ownerId}) {
+    AppEnvironment.assertDemoAllowed('FirestoreService.seedTestFixtures');
+    _activeUserId = ownerId;
+
+    final p1 = ProjectModel(
+      id: 'proj_1',
+      ownerId: ownerId,
+      name: 'Fixture Checkout Flow',
+      description: 'Automated test fixture for multi-step checkout analysis.',
+      platformType: 'Android',
+      screenCount: 5,
+      overallUxScore: 78.0,
+      status: 'Analyzed',
+    );
+
+    final screensP1 = [
+      ScreenModel(
+        id: 's1',
+        projectId: 'proj_1',
+        name: 'Splash & Onboarding',
+        category: 'Login Screen',
+        imagePath: 'fixture_splash.png',
+        orderIndex: 0,
+        complexityScore: 35.0,
+        detectedElementsCount: 5,
+        dx: 60,
+        dy: 80,
+      ),
+      ScreenModel(
+        id: 's2',
+        projectId: 'proj_1',
+        name: 'Product Details',
+        category: 'Product Page',
+        imagePath: 'fixture_product.png',
+        orderIndex: 1,
+        complexityScore: 65.0,
+        detectedElementsCount: 14,
+        dx: 280,
+        dy: 80,
+      ),
+      ScreenModel(
+        id: 's3',
+        projectId: 'proj_1',
+        name: 'Cart Overview',
+        category: 'Cart Page',
+        imagePath: 'fixture_cart.png',
+        orderIndex: 2,
+        complexityScore: 50.0,
+        detectedElementsCount: 9,
+        dx: 500,
+        dy: 80,
+      ),
+      ScreenModel(
+        id: 's4',
+        projectId: 'proj_1',
+        name: 'Shipping Address Entry',
+        category: 'Checkout Flow',
+        imagePath: 'fixture_checkout.png',
+        orderIndex: 3,
+        complexityScore: 82.0,
+        detectedElementsCount: 16,
+        dx: 720,
+        dy: 80,
+      ),
+      ScreenModel(
+        id: 's5',
+        projectId: 'proj_1',
+        name: 'Payment & Confirmation',
+        category: 'Payment Gateway',
+        imagePath: 'fixture_payment.png',
+        orderIndex: 4,
+        complexityScore: 40.0,
+        detectedElementsCount: 7,
+        dx: 940,
+        dy: 80,
+      ),
+    ];
+
+    final edgesP1 = [
+      FlowEdgeModel(id: 'e1', projectId: 'proj_1', sourceScreenId: 's1', targetScreenId: 's2', actionLabel: 'Select Item'),
+      FlowEdgeModel(id: 'e2', projectId: 'proj_1', sourceScreenId: 's2', targetScreenId: 's3', actionLabel: 'Add to Cart'),
+      FlowEdgeModel(id: 'e3', projectId: 'proj_1', sourceScreenId: 's3', targetScreenId: 's4', actionLabel: 'Checkout'),
+      FlowEdgeModel(id: 'e4', projectId: 'proj_1', sourceScreenId: 's4', targetScreenId: 's5', actionLabel: 'Submit Address'),
+      FlowEdgeModel(id: 'e5', projectId: 'proj_1', sourceScreenId: 's5', targetScreenId: 's5', actionLabel: 'Retry Payment', isLoop: true),
+    ];
+
+    final p2 = ProjectModel(
+      id: 'proj_2',
+      ownerId: ownerId,
+      name: 'Fixture Workspace Onboarding',
+      description: 'Automated test fixture for web onboarding.',
+      platformType: 'Web',
+      screenCount: 3,
+      overallUxScore: 91.0,
+      status: 'Analyzed',
+    );
+
+    final screensP2 = [
+      ScreenModel(
+        id: 's2_1',
+        projectId: 'proj_2',
+        name: 'Workspace Setup',
+        category: 'Registration Screen',
+        imagePath: 'fixture_saas1.png',
+        orderIndex: 0,
+        complexityScore: 40.0,
+        dx: 80,
+        dy: 80,
+      ),
+      ScreenModel(
+        id: 's2_2',
+        projectId: 'proj_2',
+        name: 'Team Invite',
+        category: 'Settings Screen',
+        imagePath: 'fixture_saas2.png',
+        orderIndex: 1,
+        complexityScore: 45.0,
+        dx: 300,
+        dy: 80,
+      ),
+      ScreenModel(
+        id: 's2_3',
+        projectId: 'proj_2',
+        name: 'Dashboard Workspace',
+        category: 'Home Screen',
+        imagePath: 'fixture_saas3.png',
+        orderIndex: 2,
+        complexityScore: 55.0,
+        dx: 520,
+        dy: 80,
+      ),
+    ];
+
+    final edgesP2 = [
+      FlowEdgeModel(id: 'e2_1', projectId: 'proj_2', sourceScreenId: 's2_1', targetScreenId: 's2_2', actionLabel: 'Next Step'),
+      FlowEdgeModel(id: 'e2_2', projectId: 'proj_2', sourceScreenId: 's2_2', targetScreenId: 's2_3', actionLabel: 'Finish Setup'),
+    ];
+
+    _projects.addAll([p1, p2]);
+    _projectScreens['proj_1'] = screensP1;
+    _projectEdges['proj_1'] = edgesP1;
+    final a1 = AiAnalysisEngine.runFullAnalysis(projectId: 'proj_1', screens: screensP1, edges: edgesP1);
+    _projectAnalyses['proj_1'] = a1;
+    _recordRun(p1.copyWith(overallUxScore: a1.scores.overallUxScore), a1, screensP1.length);
+
+    _projectScreens['proj_2'] = screensP2;
+    _projectEdges['proj_2'] = edgesP2;
+    final a2 = AiAnalysisEngine.runFullAnalysis(projectId: 'proj_2', screens: screensP2, edges: edgesP2);
+    _projectAnalyses['proj_2'] = a2;
+    _recordRun(p2.copyWith(overallUxScore: a2.scores.overallUxScore), a2, screensP2.length);
+    notifyListeners();
   }
 
   void setActiveUser(String? userId) {
@@ -85,167 +272,22 @@ class FirestoreService extends ChangeNotifier {
     return null;
   }
 
-  void _initSampleData() {
-    // Project 1: ShopEase Mobile Checkout
-    final p1 = ProjectModel(
-      id: 'proj_1',
-      ownerId: _demoOwnerId,
-      name: 'ShopEase E-Commerce Checkout',
-      description: 'Mobile shopping checkout journey from product detail view to 7-click order completion.',
-      platformType: 'Android',
-      screenCount: 5,
-      overallUxScore: 78.0,
-      status: 'Analyzed',
-    );
-
-    final screensP1 = [
-      ScreenModel(
-        id: 's1',
-        projectId: 'proj_1',
-        name: 'Splash & Onboarding',
-        category: 'Login Screen',
-        imagePath: 'assets/mock/splash.png',
-        orderIndex: 0,
-        complexityScore: 35.0,
-        detectedElementsCount: 5,
-        detectedButtons: ['Get Started', 'Sign In'],
-        dx: 60,
-        dy: 80,
+  void _recordRun(ProjectModel project, AnalysisModel analysis, int screenCount) {
+    _analysisHistory.insert(
+      0,
+      AnalysisRunRecord(
+        id: 'run_${_uuid.v4()}',
+        ownerId: project.ownerId,
+        projectId: project.id,
+        projectName: project.name,
+        analyzedAt: analysis.analyzedAt,
+        overallUxScore: analysis.scores.overallUxScore,
+        frictionCount: analysis.frictionPoints.length,
+        screenCount: screenCount,
       ),
-      ScreenModel(
-        id: 's2',
-        projectId: 'proj_1',
-        name: 'Product Details',
-        category: 'Product Page',
-        imagePath: 'assets/mock/product.png',
-        orderIndex: 1,
-        complexityScore: 65.0,
-        detectedElementsCount: 14,
-        detectedButtons: ['Add to Cart', 'Buy Now', 'Favorite'],
-        dx: 280,
-        dy: 80,
-      ),
-      ScreenModel(
-        id: 's3',
-        projectId: 'proj_1',
-        name: 'Cart Overview',
-        category: 'Cart Page',
-        imagePath: 'assets/mock/cart.png',
-        orderIndex: 2,
-        complexityScore: 50.0,
-        detectedElementsCount: 9,
-        detectedButtons: ['Proceed to Checkout', 'Apply Coupon'],
-        dx: 500,
-        dy: 80,
-      ),
-      ScreenModel(
-        id: 's4',
-        projectId: 'proj_1',
-        name: 'Shipping Address Entry',
-        category: 'Checkout Flow',
-        imagePath: 'assets/mock/checkout.png',
-        orderIndex: 3,
-        complexityScore: 82.0,
-        detectedElementsCount: 16,
-        detectedButtons: ['Continue to Payment'],
-        dx: 720,
-        dy: 80,
-      ),
-      ScreenModel(
-        id: 's5',
-        projectId: 'proj_1',
-        name: 'Payment & Confirmation',
-        category: 'Payment Gateway',
-        imagePath: 'assets/mock/payment.png',
-        orderIndex: 4,
-        complexityScore: 40.0,
-        detectedElementsCount: 7,
-        detectedButtons: ['Pay \$149.00'],
-        dx: 940,
-        dy: 80,
-      ),
-    ];
-
-    final edgesP1 = [
-      FlowEdgeModel(id: 'e1', projectId: 'proj_1', sourceScreenId: 's1', targetScreenId: 's2', actionLabel: 'Select Product'),
-      FlowEdgeModel(id: 'e2', projectId: 'proj_1', sourceScreenId: 's2', targetScreenId: 's3', actionLabel: 'Add to Cart'),
-      FlowEdgeModel(id: 'e3', projectId: 'proj_1', sourceScreenId: 's3', targetScreenId: 's4', actionLabel: 'Checkout'),
-      FlowEdgeModel(id: 'e4', projectId: 'proj_1', sourceScreenId: 's4', targetScreenId: 's5', actionLabel: 'Submit Address'),
-      FlowEdgeModel(id: 'e5', projectId: 'proj_1', sourceScreenId: 's5', targetScreenId: 's5', actionLabel: 'Retry Payment', isLoop: true),
-    ];
-
-    // Project 2: CloudSync SaaS Onboarding
-    final p2 = ProjectModel(
-      id: 'proj_2',
-      ownerId: _demoOwnerId,
-      name: 'CloudSync Web SaaS Onboarding',
-      description: 'Web application workspace creation and invitation wizard.',
-      platformType: 'Web',
-      screenCount: 3,
-      overallUxScore: 91.0,
-      status: 'Analyzed',
-    );
-
-    final screensP2 = [
-      ScreenModel(
-        id: 's2_1',
-        projectId: 'proj_2',
-        name: 'Workspace Setup',
-        category: 'Registration Screen',
-        imagePath: 'assets/mock/saas1.png',
-        orderIndex: 0,
-        complexityScore: 40.0,
-        dx: 80,
-        dy: 80,
-      ),
-      ScreenModel(
-        id: 's2_2',
-        projectId: 'proj_2',
-        name: 'Team Invite',
-        category: 'Settings Screen',
-        imagePath: 'assets/mock/saas2.png',
-        orderIndex: 1,
-        complexityScore: 45.0,
-        dx: 300,
-        dy: 80,
-      ),
-      ScreenModel(
-        id: 's2_3',
-        projectId: 'proj_2',
-        name: 'Dashboard Workspace',
-        category: 'Home Screen',
-        imagePath: 'assets/mock/saas3.png',
-        orderIndex: 2,
-        complexityScore: 55.0,
-        dx: 520,
-        dy: 80,
-      ),
-    ];
-
-    final edgesP2 = [
-      FlowEdgeModel(id: 'e2_1', projectId: 'proj_2', sourceScreenId: 's2_1', targetScreenId: 's2_2', actionLabel: 'Next Step'),
-      FlowEdgeModel(id: 'e2_2', projectId: 'proj_2', sourceScreenId: 's2_2', targetScreenId: 's2_3', actionLabel: 'Finish Setup'),
-    ];
-
-    _projects.addAll([p1, p2]);
-    _projectScreens['proj_1'] = screensP1;
-    _projectEdges['proj_1'] = edgesP1;
-    _projectAnalyses['proj_1'] = AiAnalysisEngine.runFullAnalysis(
-      projectId: 'proj_1',
-      screens: screensP1,
-      edges: edgesP1,
-    );
-
-    _projectScreens['proj_2'] = screensP2;
-    _projectEdges['proj_2'] = edgesP2;
-    _projectAnalyses['proj_2'] = AiAnalysisEngine.runFullAnalysis(
-      projectId: 'proj_2',
-      screens: screensP2,
-      edges: edgesP2,
     );
   }
 
-  // API Methods
   Future<ProjectModel> createProject({
     required String name,
     required String description,
@@ -288,6 +330,7 @@ class FirestoreService extends ChangeNotifier {
     if (idempotencyKey != null) {
       _idempotentCreates['$ownerId:$idempotencyKey'] = newProj;
     }
+    AppLogger.info('project_created', {'projectId': newProj.id, 'platform': platformType});
     notifyListeners();
     return newProj;
   }
@@ -308,7 +351,8 @@ class FirestoreService extends ChangeNotifier {
   }
 
   Future<void> addScreensToProject(String projectId, List<ScreenModel> newScreens) async {
-    if (getProjectById(projectId) == null) {
+    final project = getProjectById(projectId);
+    if (project == null) {
       throw StateError('Project not found or access denied.');
     }
     if (newScreens.isEmpty) return;
@@ -336,7 +380,6 @@ class FirestoreService extends ChangeNotifier {
       }
     }
 
-    // Compute analysis before committing so failures never leave partial state
     final analysis = AiAnalysisEngine.runFullAnalysis(
       projectId: projectId,
       screens: updatedScreens,
@@ -349,11 +392,13 @@ class FirestoreService extends ChangeNotifier {
 
     final idx = _projects.indexWhere((p) => p.id == projectId && p.ownerId == _activeUserId);
     if (idx != -1) {
-      _projects[idx] = _projects[idx].copyWith(
+      final updatedProj = _projects[idx].copyWith(
         screenCount: updatedScreens.length,
         overallUxScore: analysis.scores.overallUxScore,
         status: 'Analyzed',
       );
+      _projects[idx] = updatedProj;
+      _recordRun(updatedProj, analysis, updatedScreens.length);
     }
 
     notifyListeners();
@@ -372,7 +417,8 @@ class FirestoreService extends ChangeNotifier {
   }
 
   Future<bool> addFlowEdge(String projectId, String sourceId, String targetId, String label) async {
-    if (getProjectById(projectId) == null) return false;
+    final project = getProjectById(projectId);
+    if (project == null) return false;
     final existing = _projectEdges[projectId] ?? const [];
     final isDuplicate = existing.any(
       (e) => e.sourceScreenId == sourceId && e.targetScreenId == targetId,
@@ -401,9 +447,11 @@ class FirestoreService extends ChangeNotifier {
 
     final idx = _projects.indexWhere((p) => p.id == projectId && p.ownerId == _activeUserId);
     if (idx != -1) {
-      _projects[idx] = _projects[idx].copyWith(
+      final updatedProj = _projects[idx].copyWith(
         overallUxScore: analysis.scores.overallUxScore,
       );
+      _projects[idx] = updatedProj;
+      _recordRun(updatedProj, analysis, screens.length);
     }
 
     notifyListeners();
@@ -434,7 +482,6 @@ class FirestoreService extends ChangeNotifier {
     return snapshot;
   }
 
-  /// Restores a deleted project snapshot (optimistic delete rollback / Undo).
   Future<void> restoreProject(ProjectSnapshot snapshot) async {
     if (_activeUserId == null || snapshot.project.ownerId != _activeUserId) return;
     if (_projects.any((p) => p.id == snapshot.project.id)) return;
@@ -446,6 +493,177 @@ class FirestoreService extends ChangeNotifier {
     if (snapshot.analysis != null) {
       _projectAnalyses[snapshot.project.id] = snapshot.analysis!;
     }
+    notifyListeners();
+  }
+
+  /// Creates a SHA-256 checksummed JSON backup snapshot for the active user (rollback-ready).
+  WorkspaceBackupRecord createBackupSnapshot({bool includeImageBytes = false}) {
+    final ownerId = _activeUserId;
+    if (ownerId == null) {
+      throw StateError('Authentication required to create a workspace backup.');
+    }
+
+    final owned = projects;
+    final payloadMap = <String, dynamic>{
+      'schemaVersion': backupSchemaVersion,
+      'ownerId': ownerId,
+      'exportedAt': DateTime.now().toUtc().toIso8601String(),
+      'projects': owned.map((p) => p.toMap()).toList(),
+      'screens': {
+        for (final p in owned)
+          p.id: (_projectScreens[p.id] ?? const [])
+              .map((s) => s.toMap(includeImageBytes: includeImageBytes))
+              .toList(),
+      },
+      'edges': {
+        for (final p in owned)
+          p.id: (_projectEdges[p.id] ?? const []).map((e) => e.toMap()).toList(),
+      },
+      'history': analysisHistory.map((h) => h.toMap()).toList(),
+    };
+
+    final canonicalDataJson = jsonEncode(payloadMap);
+    final checksum = CryptoUtils.sha256String(canonicalDataJson);
+    final envelope = jsonEncode({
+      'checksumSha256': checksum,
+      'payload': payloadMap,
+    });
+
+    final record = WorkspaceBackupRecord(
+      id: 'bak_${_uuid.v4()}',
+      ownerId: ownerId,
+      createdAt: DateTime.now().toUtc(),
+      checksumSha256: checksum,
+      jsonPayload: envelope,
+      projectCount: owned.length,
+    );
+
+    final list = _backupsByOwner.putIfAbsent(ownerId, () => []);
+    list.insert(0, record);
+    if (list.length > _maxBackupsPerOwner) {
+      list.removeRange(_maxBackupsPerOwner, list.length);
+    }
+
+    AppLogger.info('workspace_backup_created', {'backupId': record.id, 'projects': owned.length});
+    notifyListeners();
+    return record;
+  }
+
+  /// Validates checksum, schema version, and ownerId, then restores atomically with rollback safety.
+  Future<void> restoreFromBackupJson(String backupJson) async {
+    final ownerId = _activeUserId;
+    if (ownerId == null) {
+      throw StateError('Authentication required to restore a backup.');
+    }
+
+    final decoded = jsonDecode(backupJson);
+    if (decoded is! Map<String, dynamic>) {
+      throw const FormatException('Invalid backup envelope.');
+    }
+
+    final claimedChecksum = decoded['checksumSha256'] as String?;
+    final payload = decoded['payload'];
+    if (claimedChecksum == null || payload is! Map<String, dynamic>) {
+      throw const FormatException('Backup missing checksum or payload.');
+    }
+
+    final computedChecksum = CryptoUtils.sha256String(jsonEncode(payload));
+    if (!CryptoUtils.constantTimeEquals(claimedChecksum, computedChecksum)) {
+      throw const FormatException('Backup integrity check failed (SHA-256 mismatch).');
+    }
+
+    final version = payload['schemaVersion'] as int?;
+    if (version != backupSchemaVersion) {
+      throw FormatException('Unsupported backup schema version: $version');
+    }
+
+    final backupOwner = payload['ownerId'] as String?;
+    if (backupOwner != ownerId) {
+      throw StateError('Backup belongs to a different account and cannot be imported.');
+    }
+
+    // Deserialize completely BEFORE mutating live state (atomic commit + automatic rollback on failure)
+    final restoredProjects = (payload['projects'] as List<dynamic>? ?? const [])
+        .map((e) => ProjectModel.fromMap(Map<String, dynamic>.from(e as Map)))
+        .where((p) => p.ownerId == ownerId)
+        .toList();
+
+    final rawScreens = Map<String, dynamic>.from(payload['screens'] as Map? ?? const {});
+    final rawEdges = Map<String, dynamic>.from(payload['edges'] as Map? ?? const {});
+    final restoredScreens = <String, List<ScreenModel>>{};
+    final restoredEdges = <String, List<FlowEdgeModel>>{};
+    final restoredAnalyses = <String, AnalysisModel>{};
+
+    for (final p in restoredProjects) {
+      final sList = (rawScreens[p.id] as List<dynamic>? ?? const [])
+          .map((e) => ScreenModel.fromMap(Map<String, dynamic>.from(e as Map)))
+          .toList();
+      final eList = (rawEdges[p.id] as List<dynamic>? ?? const [])
+          .map((e) => FlowEdgeModel.fromMap(Map<String, dynamic>.from(e as Map)))
+          .toList();
+      restoredScreens[p.id] = sList;
+      restoredEdges[p.id] = eList;
+      if (sList.isNotEmpty) {
+        restoredAnalyses[p.id] = AiAnalysisEngine.runFullAnalysis(
+          projectId: p.id,
+          screens: sList,
+          edges: eList,
+        );
+      }
+    }
+
+    final restoredHistory = (payload['history'] as List<dynamic>? ?? const [])
+        .map((e) => AnalysisRunRecord.fromMap(Map<String, dynamic>.from(e as Map)))
+        .where((r) => r.ownerId == ownerId)
+        .toList();
+
+    // Commit atomically for active owner only
+    final oldOwnedIds = _projects.where((p) => p.ownerId == ownerId).map((p) => p.id).toSet();
+    _projects.removeWhere((p) => p.ownerId == ownerId);
+    for (final id in oldOwnedIds) {
+      _projectScreens.remove(id);
+      _projectEdges.remove(id);
+      _projectAnalyses.remove(id);
+    }
+    _analysisHistory.removeWhere((r) => r.ownerId == ownerId);
+
+    _projects.insertAll(0, restoredProjects);
+    _projectScreens.addAll(restoredScreens);
+    _projectEdges.addAll(restoredEdges);
+    _projectAnalyses.addAll(restoredAnalyses);
+    _analysisHistory.insertAll(0, restoredHistory);
+    _selectedProjectId = restoredProjects.isNotEmpty ? restoredProjects.first.id : null;
+
+    AppLogger.info('workspace_backup_restored', {'projects': restoredProjects.length});
+    notifyListeners();
+  }
+
+  /// Rolls back active user workspace to the latest stored snapshot.
+  Future<bool> rollbackToLatestBackup() async {
+    final ownerBackups = backups;
+    if (ownerBackups.isEmpty) return false;
+    await restoreFromBackupJson(ownerBackups.first.jsonPayload);
+    return true;
+  }
+
+  /// Privacy right to erasure: permanently wipes all projects, screens, history, and backups for active user.
+  Future<void> eraseAllDataForActiveUser() async {
+    final ownerId = _activeUserId;
+    if (ownerId == null) return;
+
+    final ownedIds = _projects.where((p) => p.ownerId == ownerId).map((p) => p.id).toSet();
+    _projects.removeWhere((p) => p.ownerId == ownerId);
+    for (final id in ownedIds) {
+      _projectScreens.remove(id);
+      _projectEdges.remove(id);
+      _projectAnalyses.remove(id);
+    }
+    _analysisHistory.removeWhere((r) => r.ownerId == ownerId);
+    _backupsByOwner.remove(ownerId);
+    _idempotentCreates.removeWhere((key, _) => key.startsWith('$ownerId:'));
+    _selectedProjectId = null;
+
+    AppLogger.info('workspace_erased', {'removedProjects': ownedIds.length});
     notifyListeners();
   }
 }

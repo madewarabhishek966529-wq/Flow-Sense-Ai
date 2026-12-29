@@ -54,7 +54,8 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
   @override
   Widget build(BuildContext context) {
     final auth = ref.watch(authServiceProvider);
-    final isDisabled = auth.isLoading || _cooldownSeconds > 0;
+    final resetConfigured = auth.isPasswordResetConfigured;
+    final isDisabled = !resetConfigured || auth.isLoading || _cooldownSeconds > 0;
 
     return Scaffold(
       appBar: AppBar(title: const Text('Reset Password')),
@@ -72,13 +73,39 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
                   children: [
                     const Text('Password Reset', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
                     const SizedBox(height: 8),
-                    const Text(
-                      'Enter your registered email address to receive reset instructions.',
-                      style: TextStyle(color: Colors.grey, fontSize: 13),
+                    Text(
+                      resetConfigured
+                          ? 'Enter your registered email address to receive reset instructions.'
+                          : 'Email password reset is not configured in this local-only build. Connect a verified auth/email provider before enabling password recovery.',
+                      style: const TextStyle(color: Colors.grey, fontSize: 13),
                     ),
+                    if (!resetConfigured) ...[
+                      const SizedBox(height: 16),
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: AppColors.warningOrange.withAlpha(35),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: AppColors.warningOrange.withAlpha(100)),
+                        ),
+                        child: const Row(
+                          children: [
+                            Icon(Icons.info_outline, color: AppColors.warningOrange, size: 18),
+                            SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                'Reset emails are disabled to prevent simulated success without delivery.',
+                                style: TextStyle(fontSize: 12),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: 20),
                     TextFormField(
                       controller: _emailCtrl,
+                      enabled: resetConfigured,
                       keyboardType: TextInputType.emailAddress,
                       validator: Validators.validateEmail,
                       decoration: InputDecoration(
@@ -104,14 +131,16 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
                                 child: CircularProgressIndicator(strokeWidth: 2),
                               )
                             : Text(
-                                _cooldownSeconds > 0
-                                    ? 'Resend in ${_cooldownSeconds}s'
-                                    : 'Send Reset Link',
+                                !resetConfigured
+                                    ? 'Reset Unavailable (No Email Backend)'
+                                    : _cooldownSeconds > 0
+                                        ? 'Resend in ${_cooldownSeconds}s'
+                                        : 'Send Reset Link',
                                 style: const TextStyle(fontWeight: FontWeight.bold),
+                                overflow: TextOverflow.ellipsis,
                               ),
                       ),
                     ),
-                    // Reserved height slot below CTA prevents layout shift on status change
                     const SizedBox(height: 16),
                     ConstrainedBox(
                       constraints: const BoxConstraints(minHeight: 48),
@@ -128,7 +157,7 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
                                   SizedBox(width: 8),
                                   Expanded(
                                     child: Text(
-                                      'If an account matches that email, reset instructions were sent.',
+                                      'Reset instructions submitted.',
                                       style: TextStyle(fontSize: 12),
                                     ),
                                   ),

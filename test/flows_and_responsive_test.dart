@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flowsense_ai/core/config/app_environment.dart';
 import 'package:flowsense_ai/features/analysis/analysis_overview_screen.dart';
 import 'package:flowsense_ai/features/dashboard/dashboard_screen.dart';
 import 'package:flowsense_ai/features/flow_builder/interactive_flow_builder_screen.dart';
 import 'package:flowsense_ai/features/heatmaps/heatmap_screen.dart';
+import 'package:flowsense_ai/features/history/history_screen.dart';
 import 'package:flowsense_ai/features/profile/profile_screen.dart';
 import 'package:flowsense_ai/features/projects/create_project_dialog.dart';
 import 'package:flowsense_ai/features/projects/project_detail_screen.dart';
@@ -15,10 +17,17 @@ import 'package:flowsense_ai/services/auth_service.dart';
 import 'package:flowsense_ai/services/firestore_service.dart';
 import 'package:flowsense_ai/services/report_service.dart';
 
+FirestoreService _createFixtureStore() {
+  AppEnvironment.setAutomatedTestMode(true);
+  return FirestoreService()..seedTestFixtures(ownerId: 'usr_fixture_1');
+}
+
 void main() {
+  tearDown(() => AppEnvironment.setAutomatedTestMode(false));
+
   group('P1 #8, #24 Optimistic Undo, Double-Tap & Edge Deduplication', () {
     test('deleteProject returns snapshot and restoreProject rolls back full project state', () async {
-      final fs = FirestoreService();
+      final fs = _createFixtureStore();
       final beforeCount = fs.projects.length;
       final beforeScreens = fs.getScreensForProject('proj_1').length;
 
@@ -35,7 +44,7 @@ void main() {
     });
 
     test('addFlowEdge rejects duplicate (source, target) routes and generates unique IDs', () async {
-      final fs = FirestoreService();
+      final fs = _createFixtureStore();
       final initialEdges = fs.getEdgesForProject('proj_2').length;
 
       final first = await fs.addFlowEdge('proj_2', 's2_1', 's2_3', 'Shortcut');
@@ -47,7 +56,7 @@ void main() {
     });
 
     testWidgets('CreateProjectDialog blocks invalid empty submit and double-tap duplicate creation', (tester) async {
-      final fs = FirestoreService();
+      final fs = _createFixtureStore();
       final initialCount = fs.projects.length;
 
       await tester.pumpWidget(
@@ -74,7 +83,7 @@ void main() {
     });
 
     test('ReportService generates valid PDF bytes within timing budget', () async {
-      final fs = FirestoreService();
+      final fs = _createFixtureStore();
       final project = fs.getProjectById('proj_1')!;
       final analysis = fs.getAnalysisForProject('proj_1')!;
 
@@ -83,7 +92,6 @@ void main() {
       sw.stop();
 
       expect(bytes.length, greaterThan(1000));
-      // PDF magic header "%PDF"
       expect(String.fromCharCodes(bytes.take(4)), '%PDF');
       expect(sw.elapsedMilliseconds, lessThan(5000));
     });
@@ -91,7 +99,7 @@ void main() {
 
   group('P1 #11 Empty States & Accessibility Tab', () {
     testWidgets('0-project and unknown-ID screens show friendly EmptyStateView without StateError', (tester) async {
-      final auth = AuthService(autoLoginDemo: false);
+      final auth = AuthService();
       await tester.runAsync(() => auth.registerUser('Fresh User', 'fresh@example.com', 'strongpass1'));
 
       final fs = FirestoreService()..setActiveUser(auth.currentUser!.id);
@@ -100,10 +108,11 @@ void main() {
       for (final screen in [
         const DashboardScreen(),
         const ProjectListScreen(),
-        const ProjectDetailScreen(projectId: 'proj_1'), // Foreign ID -> access denied empty state
+        const ProjectDetailScreen(projectId: 'proj_1'),
         const InteractiveFlowBuilderScreen(projectId: 'proj_1'),
         const AnalysisOverviewScreen(),
         const HeatmapScreen(projectId: 'proj_1'),
+        const HistoryScreen(),
         const UploadScreen(),
       ]) {
         await tester.pumpWidget(
@@ -122,18 +131,22 @@ void main() {
     });
 
     testWidgets('AnalysisOverviewScreen Complexity & Access tab renders both Complexity and WCAG reports', (tester) async {
+      final fs = _createFixtureStore();
       tester.view.physicalSize = const Size(1024, 900);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
 
       await tester.pumpWidget(
-        const ProviderScope(
-          child: MaterialApp(home: AnalysisOverviewScreen(projectId: 'proj_1')),
+        ProviderScope(
+          overrides: [firestoreServiceProvider.overrideWith((ref) => fs)],
+          child: const MaterialApp(home: AnalysisOverviewScreen(projectId: 'proj_1')),
         ),
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Complexity & Access'));
+      final tabFinder = find.text('Complexity & Access');
+      await tester.ensureVisible(tabFinder);
+      await tester.tap(tabFinder);
       await tester.pumpAndSettle();
 
       expect(find.text('Screen Complexity Reports'), findsOneWidget);
@@ -145,7 +158,7 @@ void main() {
 
   group('P2 #2 Search Debounce & #18 Pagination', () {
     testWidgets('ProjectListScreen debounces search input and paginates >10 projects', (tester) async {
-      final fs = FirestoreService();
+      final fs = _createFixtureStore();
       for (int i = 0; i < 12; i++) {
         await fs.createProject(name: 'Alpha Project $i', description: 'Flow $i', platformType: 'Web');
       }
@@ -158,20 +171,17 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Should paginate to 10 initially and offer Load More
       await tester.drag(find.byType(ListView), const Offset(0, -2500));
       await tester.pumpAndSettle();
       expect(find.textContaining('Load More'), findsOneWidget);
 
-      // Type search query -> should NOT filter immediately before 250ms debounce
-      await tester.enterText(find.byType(TextField), 'CloudSync');
+      await tester.enterText(find.byType(TextField), 'Onboarding');
       await tester.pump(const Duration(milliseconds: 50));
       expect(find.text('No matching projects'), findsNothing);
 
-      // After debounce timer fires, filters cleanly to CloudSync
       await tester.pump(const Duration(milliseconds: 300));
       await tester.pumpAndSettle();
-      expect(find.text('CloudSync Web SaaS Onboarding'), findsOneWidget);
+      expect(find.text('Fixture Workspace Onboarding'), findsOneWidget);
     });
   });
 
@@ -187,20 +197,10 @@ void main() {
 
     for (final entry in viewports.entries) {
       testWidgets('zero RenderFlex overflow across core screens at ${entry.key}', (tester) async {
+        final fs = _createFixtureStore();
         tester.view.physicalSize = entry.value.size;
         tester.view.devicePixelRatio = 1.0;
         addTearDown(tester.view.reset);
-
-        final overflowErrors = <FlutterErrorDetails>[];
-        final prevOnError = FlutterError.onError;
-        FlutterError.onError = (details) {
-          if (details.exceptionAsString().contains('overflowed')) {
-            overflowErrors.add(details);
-          } else {
-            prevOnError?.call(details);
-          }
-        };
-        addTearDown(() => FlutterError.onError = prevOnError);
 
         final screens = <Widget>[
           const DashboardScreen(),
@@ -209,6 +209,7 @@ void main() {
           const InteractiveFlowBuilderScreen(projectId: 'proj_1'),
           const AnalysisOverviewScreen(projectId: 'proj_1'),
           const HeatmapScreen(projectId: 'proj_1'),
+          const HistoryScreen(),
           const ProfileScreen(),
           const SettingsScreen(),
         ];
@@ -216,6 +217,7 @@ void main() {
         for (final screen in screens) {
           await tester.pumpWidget(
             ProviderScope(
+              overrides: [firestoreServiceProvider.overrideWith((ref) => fs)],
               child: MaterialApp(
                 builder: (context, child) => MediaQuery(
                   data: MediaQuery.of(context).copyWith(
@@ -229,10 +231,9 @@ void main() {
           );
           await tester.pumpAndSettle();
           expect(
-            overflowErrors,
-            isEmpty,
-            reason: 'Overflow on ${screen.runtimeType} at ${entry.key}: '
-                '${overflowErrors.map((e) => e.exceptionAsString()).join('; ')}',
+            tester.takeException(),
+            isNull,
+            reason: 'Layout or runtime error on ${screen.runtimeType} at ${entry.key}',
           );
         }
       });

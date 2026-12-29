@@ -232,14 +232,24 @@ class _InteractiveFlowBuilderScreenState extends ConsumerState<InteractiveFlowBu
                                         ],
                                       ),
                                       const SizedBox(height: 8),
-                                      Container(
-                                        height: 70,
-                                        decoration: BoxDecoration(
+                                      ClipRRect(
+                                        borderRadius: BorderRadius.circular(6),
+                                        child: Container(
+                                          height: 70,
+                                          width: double.infinity,
                                           color: Colors.black26,
-                                          borderRadius: BorderRadius.circular(6),
-                                        ),
-                                        child: const Center(
-                                          child: Icon(Icons.phone_android, color: AppColors.primaryCyan, size: 28),
+                                          child: screen.imageBytes != null
+                                              ? Image.memory(
+                                                  screen.imageBytes!,
+                                                  fit: BoxFit.cover,
+                                                  cacheWidth: 260,
+                                                  errorBuilder: (_, _, _) => const Center(
+                                                    child: Icon(Icons.broken_image_outlined, color: Colors.grey),
+                                                  ),
+                                                )
+                                              : const Center(
+                                                  child: Icon(Icons.phone_android, color: AppColors.primaryCyan, size: 28),
+                                                ),
                                         ),
                                       ),
                                       const SizedBox(height: 8),

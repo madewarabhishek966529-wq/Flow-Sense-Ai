@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../core/config/app_environment.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/validators.dart';
 import '../../widgets/glass_card.dart';
@@ -210,30 +211,37 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                         ),
                         const SizedBox(height: 12),
 
-                        // Google Sign-In
+                        // Google Sign-In (explicitly disabled unless real OAuth backend is configured)
                         SizedBox(
                           width: double.infinity,
                           height: 50,
                           child: OutlinedButton.icon(
-                            onPressed: auth.isLoading ? null : _handleGoogleLogin,
-                            icon: const Icon(Icons.g_mobiledata, size: 28, color: Colors.redAccent),
-                            label: const Text('Sign in with Google'),
+                            onPressed: (auth.isLoading || !auth.isGoogleOAuthConfigured)
+                                ? null
+                                : _handleGoogleLogin,
+                            icon: const Icon(Icons.g_mobiledata, size: 28),
+                            label: Text(
+                              auth.isGoogleOAuthConfigured
+                                  ? 'Sign in with Google'
+                                  : 'Google Sign-In (Not Configured)',
+                              overflow: TextOverflow.ellipsis,
+                            ),
                             style: OutlinedButton.styleFrom(
                               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                             ),
                           ),
                         ),
-                        const SizedBox(height: 10),
-
-                        // Explicit Demo Workspace Entry
-                        SizedBox(
-                          width: double.infinity,
-                          child: TextButton.icon(
-                            onPressed: auth.isLoading ? null : _handleDemoLogin,
-                            icon: const Icon(Icons.play_circle_outline, size: 18),
-                            label: const Text('Continue with Demo Account'),
+                        if (AppEnvironment.allowDemoData) ...[
+                          const SizedBox(height: 10),
+                          SizedBox(
+                            width: double.infinity,
+                            child: TextButton.icon(
+                              onPressed: auth.isLoading ? null : _handleDemoLogin,
+                              icon: const Icon(Icons.science_outlined, size: 18),
+                              label: const Text('Test Fixture Account (Tests Only)'),
+                            ),
                           ),
-                        ),
+                        ],
                         const SizedBox(height: 16),
 
                         Wrap(

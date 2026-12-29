@@ -67,7 +67,7 @@ class _CreateProjectDialogState extends ConsumerState<CreateProjectDialog> {
         });
       }
     } finally {
-      if (mounted && !_submitted) {
+      if (mounted) {
         setState(() => _isSubmitting = false);
       }
     }
@@ -90,7 +90,7 @@ class _CreateProjectDialogState extends ConsumerState<CreateProjectDialog> {
                 validator: Validators.validateProjectName,
                 decoration: InputDecoration(
                   labelText: 'Project Name',
-                  hintText: 'e.g. ShopEase Mobile App Flow',
+                  hintText: 'e.g. Mobile Checkout Flow',
                   border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
                 ),
               ),
@@ -145,7 +145,7 @@ class _CreateProjectDialogState extends ConsumerState<CreateProjectDialog> {
           child: const Text('Cancel'),
         ),
         ElevatedButton(
-          onPressed: _isSubmitting ? null : _submit,
+          onPressed: (_isSubmitting || _submitted) ? null : _submit,
           style: ElevatedButton.styleFrom(
             backgroundColor: AppColors.primaryCyan,
             foregroundColor: Colors.black,

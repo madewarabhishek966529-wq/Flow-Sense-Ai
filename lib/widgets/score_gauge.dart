@@ -37,28 +37,35 @@ class ScoreGauge extends StatelessWidget {
             size: Size(size, size),
             painter: _GaugePainter(score: score, color: color),
           ),
-          Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Text(
-                '${score.toInt()}%',
-                style: TextStyle(
-                  fontSize: size * 0.26,
-                  fontWeight: FontWeight.bold,
-                  color: color,
-                ),
-              ),
-              if (showLabel)
-                Text(
-                  label,
-                  style: TextStyle(
-                    fontSize: size * 0.09,
-                    fontWeight: FontWeight.w600,
-                    letterSpacing: 1.0,
-                    color: Theme.of(context).textTheme.bodyMedium?.color,
+          Padding(
+            padding: EdgeInsets.all(size * 0.16),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Text(
+                    '${score.toInt()}%',
+                    style: TextStyle(
+                      fontSize: size * 0.26,
+                      fontWeight: FontWeight.bold,
+                      color: color,
+                    ),
                   ),
-                ),
-            ],
+                  if (showLabel)
+                    Text(
+                      label,
+                      style: TextStyle(
+                        fontSize: size * 0.09,
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: 1.0,
+                        color: Theme.of(context).textTheme.bodyMedium?.color,
+                      ),
+                    ),
+                ],
+              ),
+            ),
           ),
         ],
       ),
@@ -137,10 +144,15 @@ class ScoreBar extends StatelessWidget {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(
-                title,
-                style: const TextStyle(fontWeight: FontWeight.w500, fontSize: 13),
+              Expanded(
+                child: Text(
+                  title,
+                  style: const TextStyle(fontWeight: FontWeight.w500, fontSize: 13),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
+              const SizedBox(width: 8),
               Text(
                 '${score.toInt()}%',
                 style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: barColor),

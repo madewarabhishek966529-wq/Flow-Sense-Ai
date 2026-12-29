@@ -1,6 +1,8 @@
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flowsense_ai/core/config/app_environment.dart';
 import 'package:flowsense_ai/core/utils/validators.dart';
 import 'package:flowsense_ai/main.dart';
 import 'package:flowsense_ai/repositories/auth_repository.dart';
@@ -8,7 +10,9 @@ import 'package:flowsense_ai/services/auth_service.dart';
 import 'package:flowsense_ai/services/firestore_service.dart';
 
 void main() {
-  group('P0 #22 Validators & Sanitization', () {
+  tearDown(() => AppEnvironment.setAutomatedTestMode(false));
+
+  group('P0 #22 Validators, Sanitization & Magic Bytes', () {
     test('email validation rejects invalid and accepts valid emails', () {
       expect(Validators.validateEmail(''), isNotNull);
       expect(Validators.validateEmail('not-an-email'), isNotNull);
@@ -36,9 +40,14 @@ void main() {
       expect(Validators.safeInitial('alex'), 'A');
     });
 
-    test('validateUploadFile enforces image allowlist, size limit, and safe names', () {
-      expect(Validators.validateUploadFile(name: 'screen.png', sizeBytes: 1024), isNull);
-      expect(Validators.validateUploadFile(name: 'hero.WEBP', sizeBytes: 2048), isNull);
+    test('validateUploadFile enforces allowlist, size limit, safe names, and real image magic bytes', () {
+      final pngBytes = Uint8List.fromList([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0]);
+      final jpegBytes = Uint8List.fromList([0xFF, 0xD8, 0xFF, 0xE0, 0, 0, 0, 0, 0, 0, 0, 0]);
+      final spoofedExe = Uint8List.fromList([0x4D, 0x5A, 0x90, 0x00, 0, 0, 0, 0, 0, 0, 0, 0]);
+
+      expect(Validators.validateUploadFile(name: 'screen.png', sizeBytes: 1024, bytes: pngBytes), isNull);
+      expect(Validators.validateUploadFile(name: 'photo.jpg', sizeBytes: 2048, bytes: jpegBytes), isNull);
+      expect(Validators.validateUploadFile(name: 'spoof.png', sizeBytes: 1024, bytes: spoofedExe), isNotNull);
       expect(Validators.validateUploadFile(name: 'payload.exe', sizeBytes: 100), isNotNull);
       expect(Validators.validateUploadFile(name: 'fake.png.js', sizeBytes: 100), isNotNull);
       expect(Validators.validateUploadFile(name: '../escape.png', sizeBytes: 100), isNotNull);
@@ -52,8 +61,8 @@ void main() {
 
   group('P0 #21 Authorization & IDOR Isolation', () {
     test('users cannot access or delete another user projects by ID', () async {
-      final fs = FirestoreService();
-      fs.setActiveUser('usr_demo_101');
+      AppEnvironment.setAutomatedTestMode(true);
+      final fs = FirestoreService()..seedTestFixtures(ownerId: 'usr_owner_a');
       expect(fs.getProjectById('proj_1'), isNotNull);
       expect(fs.getScreensForProject('proj_1'), isNotEmpty);
 
@@ -65,9 +74,9 @@ void main() {
       expect(fs.getEdgesForProject('proj_1'), isEmpty);
       expect(fs.getAnalysisForProject('proj_1'), isNull);
 
-      // Attempt to delete demo user project as other user must be ignored
+      // Attempt to delete User A project as User B must be ignored
       await fs.deleteProject('proj_1');
-      fs.setActiveUser('usr_demo_101');
+      fs.setActiveUser('usr_owner_a');
       expect(fs.getProjectById('proj_1'), isNotNull);
     });
 
@@ -81,14 +90,11 @@ void main() {
     });
   });
 
-  group('P0 #16 & #23 Auth Guard, Session Expiry & No Hardcoded Password', () {
-    testWidgets('unauthenticated user lands on Login with empty credential fields', (tester) async {
+  group('P0 #16 & #23 Auth Guard, Session Expiry & No Hardcoded Credentials', () {
+    testWidgets('unauthenticated user lands on Login with empty fields and no demo button in prod mode', (tester) async {
       await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            authServiceProvider.overrideWith((ref) => AuthService(autoLoginDemo: false)),
-          ],
-          child: const FlowSenseAiApp(),
+        const ProviderScope(
+          child: FlowSenseAiApp(),
         ),
       );
 
@@ -96,11 +102,14 @@ void main() {
 
       expect(find.text('Welcome Back'), findsOneWidget);
       expect(find.text('password123'), findsNothing);
-      expect(find.text('alex.designer@flowsense.ai'), findsNothing);
+      expect(find.text('Continue with Demo Account'), findsNothing);
+      expect(find.text('Test Fixture Account (Tests Only)'), findsNothing);
     });
 
     testWidgets('expired session immediately redirects back to Login with notice', (tester) async {
-      final auth = AuthService(autoLoginDemo: true);
+      final auth = AuthService();
+      await tester.runAsync(() => auth.registerUser('Jane Doe', 'jane@example.com', 'StrongPass123'));
+
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
@@ -122,11 +131,8 @@ void main() {
 
     testWidgets('invalid login input is blocked by Form validation', (tester) async {
       await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            authServiceProvider.overrideWith((ref) => AuthService(autoLoginDemo: false)),
-          ],
-          child: const FlowSenseAiApp(),
+        const ProviderScope(
+          child: FlowSenseAiApp(),
         ),
       );
       await tester.pumpAndSettle(const Duration(seconds: 2));

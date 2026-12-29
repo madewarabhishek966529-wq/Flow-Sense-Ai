@@ -12,7 +12,7 @@ class ProjectModel {
 
   ProjectModel({
     required this.id,
-    this.ownerId = 'usr_demo_101',
+    required this.ownerId,
     required this.name,
     required this.description,
     required this.platformType,
@@ -20,7 +20,7 @@ class ProjectModel {
     this.overallUxScore = 0.0,
     DateTime? createdAt,
     DateTime? updatedAt,
-    this.status = 'Analyzed',
+    this.status = 'Draft',
   })  : createdAt = createdAt ?? DateTime.now(),
         updatedAt = updatedAt ?? DateTime.now();
 
@@ -42,7 +42,7 @@ class ProjectModel {
   factory ProjectModel.fromMap(Map<String, dynamic> map) {
     return ProjectModel(
       id: map['id'] ?? '',
-      ownerId: map['ownerId'] ?? 'usr_demo_101',
+      ownerId: map['ownerId'] ?? '',
       name: map['name'] ?? '',
       description: map['description'] ?? '',
       platformType: map['platformType'] ?? 'Android',
@@ -54,7 +54,7 @@ class ProjectModel {
       updatedAt: map['updatedAt'] != null
           ? DateTime.tryParse(map['updatedAt']) ?? DateTime.now()
           : DateTime.now(),
-      status: map['status'] ?? 'Analyzed',
+      status: map['status'] ?? 'Draft',
     );
   }
 

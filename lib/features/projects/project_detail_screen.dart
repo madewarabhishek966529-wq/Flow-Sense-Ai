@@ -190,21 +190,24 @@ class _ProjectDetailScreenState extends ConsumerState<ProjectDetailScreen> {
             const SizedBox(height: 24),
 
             // Reconstructed Flow Overview
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Expanded(
-                  child: Text(
+            SizedBox(
+              width: double.infinity,
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text(
                     'Reconstructed Screen Flow (${screens.length} Screens)',
                     style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-                    overflow: TextOverflow.ellipsis,
                   ),
-                ),
-                TextButton(
-                  onPressed: () => context.push('/flow-builder/${project.id}'),
-                  child: const Text('Edit Transitions'),
-                ),
-              ],
+                  TextButton(
+                    onPressed: () => context.push('/flow-builder/${project.id}'),
+                    child: const Text('Edit Transitions'),
+                  ),
+                ],
+              ),
             ),
             const SizedBox(height: 12),
 
@@ -222,7 +225,7 @@ class _ProjectDetailScreenState extends ConsumerState<ProjectDetailScreen> {
               )
             else
               SizedBox(
-                height: 180,
+                height: 200,
                 child: ListView.separated(
                   scrollDirection: Axis.horizontal,
                   itemCount: screens.length,
@@ -245,7 +248,7 @@ class _ProjectDetailScreenState extends ConsumerState<ProjectDetailScreen> {
                   itemBuilder: (ctx, idx) {
                     final s = screens[idx];
                     return Container(
-                      width: 140,
+                      width: 148,
                       padding: const EdgeInsets.all(12),
                       decoration: BoxDecoration(
                         color: AppColors.darkCard,
@@ -256,29 +259,45 @@ class _ProjectDetailScreenState extends ConsumerState<ProjectDetailScreen> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Expanded(
-                            child: Container(
-                              decoration: BoxDecoration(
-                                color: AppColors.darkSurface,
-                                borderRadius: BorderRadius.circular(8),
-                                border: Border.all(color: Colors.white10),
-                              ),
-                              child: Center(
-                                child: Column(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    const Icon(Icons.phone_android, color: AppColors.primaryCyan, size: 32),
-                                    const SizedBox(height: 4),
-                                    Padding(
-                                      padding: const EdgeInsets.symmetric(horizontal: 4),
-                                      child: Text(
-                                        s.category,
-                                        style: const TextStyle(fontSize: 9, color: Colors.grey),
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                    ),
-                                  ],
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(8),
+                              child: Container(
+                                width: double.infinity,
+                                decoration: BoxDecoration(
+                                  color: AppColors.darkSurface,
+                                  border: Border.all(color: Colors.white10),
                                 ),
+                                child: s.imageBytes != null
+                                    ? Image.memory(
+                                        s.imageBytes!,
+                                        fit: BoxFit.cover,
+                                        cacheWidth: 280,
+                                        errorBuilder: (_, _, _) => const Center(
+                                          child: Icon(Icons.broken_image_outlined, color: Colors.grey),
+                                        ),
+                                      )
+                                    : Center(
+                                        child: FittedBox(
+                                          fit: BoxFit.scaleDown,
+                                          child: Column(
+                                            mainAxisSize: MainAxisSize.min,
+                                            mainAxisAlignment: MainAxisAlignment.center,
+                                            children: [
+                                              const Icon(Icons.phone_android, color: AppColors.primaryCyan, size: 32),
+                                              const SizedBox(height: 4),
+                                              Padding(
+                                                padding: const EdgeInsets.symmetric(horizontal: 4),
+                                                child: Text(
+                                                  s.category,
+                                                  style: const TextStyle(fontSize: 9, color: Colors.grey),
+                                                  maxLines: 1,
+                                                  overflow: TextOverflow.ellipsis,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
                               ),
                             ),
                           ),

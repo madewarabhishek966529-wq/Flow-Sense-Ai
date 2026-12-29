@@ -200,132 +200,143 @@ class _ProjectListScreenState extends ConsumerState<ProjectListScreen> {
                             firestore.selectProject(proj.id);
                             context.push('/projects/${proj.id}');
                           },
-                          child: Padding(
-                            padding: const EdgeInsets.all(4.0),
-                            child: Row(
-                              children: [
-                                Container(
-                                  width: 48,
-                                  height: 48,
-                                  decoration: BoxDecoration(
-                                    color: AppColors.primaryBlue.withAlpha(30),
-                                    borderRadius: BorderRadius.circular(14),
-                                    border: Border.all(color: AppColors.primaryCyan.withAlpha(50)),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Container(
+                                    width: 44,
+                                    height: 44,
+                                    decoration: BoxDecoration(
+                                      color: AppColors.primaryBlue.withAlpha(30),
+                                      borderRadius: BorderRadius.circular(12),
+                                      border: Border.all(color: AppColors.primaryCyan.withAlpha(50)),
+                                    ),
+                                    child: Icon(
+                                      proj.platformType == 'Android'
+                                          ? Icons.android
+                                          : proj.platformType == 'iOS'
+                                              ? Icons.phone_iphone
+                                              : proj.platformType == 'Web'
+                                                  ? Icons.language
+                                                  : Icons.desktop_windows,
+                                      color: AppColors.primaryCyan,
+                                      size: 22,
+                                    ),
                                   ),
-                                  child: Icon(
-                                    proj.platformType == 'Android'
-                                        ? Icons.android
-                                        : proj.platformType == 'iOS'
-                                            ? Icons.phone_iphone
-                                            : proj.platformType == 'Web'
-                                                ? Icons.language
-                                                : Icons.desktop_windows,
-                                    color: AppColors.primaryCyan,
-                                    size: 24,
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          proj.name,
+                                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          proj.description.isEmpty ? 'No description provided.' : proj.description,
+                                          style: const TextStyle(fontSize: 12, color: Colors.grey),
+                                          maxLines: 2,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ],
+                                    ),
                                   ),
-                                ),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                  const SizedBox(width: 8),
+                                  Column(
+                                    crossAxisAlignment: CrossAxisAlignment.end,
                                     children: [
-                                      Row(
-                                        children: [
-                                          Flexible(
-                                            child: Text(
-                                              proj.name,
-                                              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
-                                              overflow: TextOverflow.ellipsis,
-                                            ),
-                                          ),
-                                          const SizedBox(width: 6),
-                                          Container(
-                                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                            decoration: BoxDecoration(
-                                              color: AppColors.primaryCyan.withAlpha(30),
-                                              borderRadius: BorderRadius.circular(6),
-                                            ),
-                                            child: Text(
-                                              proj.platformType,
-                                              style: const TextStyle(
-                                                fontSize: 10,
-                                                color: AppColors.primaryCyan,
-                                                fontWeight: FontWeight.bold,
-                                              ),
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                      const SizedBox(height: 4),
                                       Text(
-                                        proj.description.isEmpty ? 'No description provided.' : proj.description,
-                                        style: const TextStyle(fontSize: 12, color: Colors.grey),
-                                        maxLines: 2,
-                                        overflow: TextOverflow.ellipsis,
+                                        '${proj.overallUxScore.toInt()}%',
+                                        style: TextStyle(
+                                          fontSize: 18,
+                                          fontWeight: FontWeight.bold,
+                                          color: proj.overallUxScore >= 80
+                                              ? AppColors.successGreen
+                                              : AppColors.warningOrange,
+                                        ),
                                       ),
-                                      const SizedBox(height: 6),
-                                      Wrap(
-                                        spacing: 12,
-                                        runSpacing: 4,
-                                        children: [
-                                          Row(
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: [
-                                              const Icon(Icons.layers_outlined, size: 14, color: Colors.grey),
-                                              const SizedBox(width: 4),
-                                              Text('${proj.screenCount} Screens', style: const TextStyle(fontSize: 11, color: Colors.grey)),
-                                            ],
-                                          ),
-                                          Row(
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: [
-                                              const Icon(Icons.access_time, size: 14, color: Colors.grey),
-                                              const SizedBox(width: 4),
-                                              Text(
-                                                proj.updatedAt.toString().split(' ')[0],
-                                                style: const TextStyle(fontSize: 11, color: Colors.grey),
-                                              ),
-                                            ],
-                                          ),
-                                        ],
+                                      const Text(
+                                        'UX',
+                                        style: TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: Colors.grey),
                                       ),
                                     ],
                                   ),
-                                ),
-                                const SizedBox(width: 8),
-                                Column(
-                                  crossAxisAlignment: CrossAxisAlignment.end,
-                                  children: [
-                                    Text(
-                                      '${proj.overallUxScore.toInt()}%',
-                                      style: TextStyle(
-                                        fontSize: 18,
+                                  PopupMenuButton<String>(
+                                    onSelected: (val) {
+                                      if (val == 'delete') {
+                                        _deleteWithUndo(proj.id, proj.name);
+                                      } else if (val == 'builder') {
+                                        firestore.selectProject(proj.id);
+                                        context.push('/flow-builder/${proj.id}');
+                                      }
+                                    },
+                                    itemBuilder: (ctx) => [
+                                      const PopupMenuItem(value: 'builder', child: Text('Open Flow Builder')),
+                                      const PopupMenuItem(
+                                        value: 'delete',
+                                        child: Text('Delete Project', style: TextStyle(color: Colors.red)),
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 10),
+                              Wrap(
+                                spacing: 10,
+                                runSpacing: 6,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                    decoration: BoxDecoration(
+                                      color: AppColors.primaryCyan.withAlpha(30),
+                                      borderRadius: BorderRadius.circular(6),
+                                    ),
+                                    child: Text(
+                                      proj.platformType,
+                                      style: const TextStyle(
+                                        fontSize: 10,
+                                        color: AppColors.primaryCyan,
                                         fontWeight: FontWeight.bold,
-                                        color: proj.overallUxScore >= 80 ? AppColors.successGreen : AppColors.warningOrange,
                                       ),
                                     ),
-                                    const Text('UX', style: TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: Colors.grey)),
-                                  ],
-                                ),
-                                PopupMenuButton<String>(
-                                  onSelected: (val) {
-                                    if (val == 'delete') {
-                                      _deleteWithUndo(proj.id, proj.name);
-                                    } else if (val == 'builder') {
-                                      firestore.selectProject(proj.id);
-                                      context.push('/flow-builder/${proj.id}');
-                                    }
-                                  },
-                                  itemBuilder: (ctx) => [
-                                    const PopupMenuItem(value: 'builder', child: Text('Open Flow Builder')),
-                                    const PopupMenuItem(
-                                      value: 'delete',
-                                      child: Text('Delete Project', style: TextStyle(color: Colors.red)),
-                                    ),
-                                  ],
-                                ),
-                              ],
-                            ),
+                                  ),
+                                  Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      const Icon(Icons.layers_outlined, size: 14, color: Colors.grey),
+                                      const SizedBox(width: 4),
+                                      Flexible(
+                                        child: Text(
+                                          '${proj.screenCount} Screens',
+                                          style: const TextStyle(fontSize: 11, color: Colors.grey),
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      const Icon(Icons.access_time, size: 14, color: Colors.grey),
+                                      const SizedBox(width: 4),
+                                      Flexible(
+                                        child: Text(
+                                          proj.updatedAt.toString().split(' ')[0],
+                                          style: const TextStyle(fontSize: 11, color: Colors.grey),
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ),
+                            ],
                           ),
                         );
                       },

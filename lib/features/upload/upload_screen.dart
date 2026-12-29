@@ -50,6 +50,7 @@ class _UploadScreenState extends ConsumerState<UploadScreen> {
     try {
       final result = await FilePicker.platform.pickFiles(
         allowMultiple: true,
+        withData: true,
         type: FileType.custom,
         allowedExtensions: Validators.allowedImageExtensions.toList(),
       ).timeout(const Duration(seconds: 60));
@@ -67,6 +68,7 @@ class _UploadScreenState extends ConsumerState<UploadScreen> {
         final validationError = Validators.validateUploadFile(
           name: file.name,
           sizeBytes: file.size,
+          bytes: file.bytes,
         );
         if (validationError != null) {
           rejected.add(validationError);
@@ -113,7 +115,6 @@ class _UploadScreenState extends ConsumerState<UploadScreen> {
     });
 
     try {
-      await Future.delayed(const Duration(milliseconds: 600));
       final firestore = ref.read(firestoreServiceProvider);
       final startIdx = firestore.getScreensForProject(targetProjectId).length;
 
@@ -121,15 +122,21 @@ class _UploadScreenState extends ConsumerState<UploadScreen> {
       for (int i = 0; i < _pickedFiles.length; i++) {
         final f = _pickedFiles[i];
         final cleanTitle = f.name.replaceAll(RegExp(r'\.(png|jpe?g|webp)$', caseSensitive: false), '');
+        // Heuristic density derived from actual uploaded image payload size (KB)
+        final sizeKb = f.size / 1024.0;
+        final estimatedComplexity = (25.0 + (sizeKb / 12.0)).clamp(25.0, 90.0).roundToDouble();
+        final estimatedElements = (4 + (sizeKb / 40.0).round()).clamp(4, 24);
         newScreens.add(ScreenModel(
           id: 's_up_${_uuid.v4()}',
           projectId: targetProjectId,
           name: cleanTitle.isEmpty ? 'Screen ${startIdx + i + 1}' : cleanTitle,
           category: _guessCategory(f.name),
-          imagePath: f.path ?? f.name,
+          imagePath: f.name,
+          imageBytes: f.bytes,
+          fileSizeBytes: f.size,
           orderIndex: startIdx + i,
-          complexityScore: 40.0 + ((startIdx + i) * 12.0) % 50.0,
-          detectedElementsCount: 6 + (startIdx + i) * 2,
+          complexityScore: estimatedComplexity,
+          detectedElementsCount: estimatedElements,
           dx: 100.0 + ((startIdx + i) * 220.0),
           dy: 100.0,
         ));
